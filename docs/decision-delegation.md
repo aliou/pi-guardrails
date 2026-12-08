@@ -10,7 +10,7 @@ Only actions that would prompt reach delegates.
 
 ```text
 permission-gate / path-access  tool_call
-├─ session grants, auto-deny, policies, safe checks   unchanged; delegates never see these
+├─ auto-deny, session grants, policies, safe checks   unchanged; delegates never see these
 ├─ nothing would prompt                               unchanged; no delegation
 │    (requireConfirmation off, pathAccess "block", print/JSON mode)
 ├─ delegateDecision()                                 src/shared/delegation/dispatch.ts

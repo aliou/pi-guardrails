@@ -376,3 +376,35 @@ describe("permissionGate extension hook", () => {
     );
   });
 });
+
+describe("permissionGate auto-deny vs allowed patterns", () => {
+  it("auto-deny still blocks when an allowed pattern matches too", async () => {
+    vi.mocked(configLoader.getConfig).mockReturnValue(
+      makeConfig({
+        allowedPatterns: [{ pattern: "git push" }],
+        autoDenyPatterns: [
+          { pattern: "push --force", description: "no force push" },
+        ],
+      }),
+    );
+    const pi = createMock<ExtensionAPI>();
+    await permissionGate(pi);
+    const handler = registeredToolCallHandler(pi);
+    assert(handler, "tool_call handler should be registered");
+
+    const result = await handler(
+      {
+        type: "tool_call",
+        toolCallId: "force-push",
+        toolName: "bash",
+        input: { command: "git push --force origin main" },
+      } as unknown as BashToolCallEvent,
+      createCtx(),
+    );
+
+    expect(result).toEqual({
+      block: true,
+      reason: "Command auto-denied: no force push",
+    });
+  });
+});
