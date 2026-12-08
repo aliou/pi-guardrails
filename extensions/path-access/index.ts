@@ -248,8 +248,10 @@ export default async function pathAccess(pi: ExtensionAPI) {
           const dirNote = showFileOptions
             ? "\nDirectory grants apply to the parent directory."
             : "";
+          const commandNote =
+            shellCommand === undefined ? "" : `\n\nCommand:\n${shellCommand}`;
           const selection = await ctx.ui.select(
-            `Allow access to ${safety.metadata.displayPath}? (outside ${ctx.cwd})${dirNote}`,
+            `Allow ${event.toolName} access to ${safety.metadata.displayPath}? (outside ${ctx.cwd})${dirNote}${commandNote}`,
             options.map((option) => option.label),
           );
           result =
