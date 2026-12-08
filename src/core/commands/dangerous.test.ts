@@ -528,6 +528,46 @@ describe("checkDangerousCommand", () => {
     },
   );
 
+  it.each([
+    "/bin/rm -rf build",
+    "env FOO=1 rm -rf build",
+    "command rm -rf build",
+    "nice rm -rf build",
+    "timeout 5 rm -rf build",
+    "exec rm -rf build",
+    "find . -name build | xargs rm -rf",
+    "bash -c 'rm -rf build'",
+    'sh -c "rm -rf build"',
+    "eval 'rm -rf build'",
+    "/usr/bin/sudo whoami",
+    "env sudo whoami",
+  ])("matches dangerous command %j", (command) => {
+    const result = checkDangerousCommand({
+      command,
+      patterns: [],
+      useBuiltinMatchers: true,
+      fallbackPatterns: [],
+    });
+
+    expect(result).toBeDefined();
+  });
+
+  it("stops parsing deeply nested shell programs", () => {
+    let command = "rm -rf build";
+    for (let i = 0; i < 5; i++) {
+      command = `sh -c '${command.replace(/'/g, "'\"'\"'")}'`;
+    }
+
+    const result = checkDangerousCommand({
+      command,
+      patterns: [],
+      useBuiltinMatchers: true,
+      fallbackPatterns: [],
+    });
+
+    expect(result).toBeUndefined();
+  });
+
   describe("error recovery", () => {
     it("matches structurally when the parse recovers with a partial AST", () => {
       // Strict parsing throws on the unterminated `if`; recovery preserves

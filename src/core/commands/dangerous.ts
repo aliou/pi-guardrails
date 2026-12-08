@@ -1,5 +1,7 @@
 import { type Program, parse } from "@aliou/sh";
+import { effectiveCommandWords } from "../paths/plausibility";
 import { walkCommands, wordToString } from "../shell/ast";
+import { classifyCommandArgs } from "../shell/command-args";
 
 /**
  * Dangerous command matchers for the permission gate.
@@ -405,12 +407,32 @@ function matchBuiltinDangerous(
   return undefined;
 }
 
-export function checkDangerousCommand({
-  command,
-  patterns,
-  useBuiltinMatchers,
-  fallbackPatterns,
-}: DangerousCommandCheckOptions): DangerousCommandMatch | undefined {
+const MAX_NESTED_SHELL_DEPTH = 3;
+
+function nestedShellScript(words: string[]): string | undefined {
+  const command = words[0];
+  if (!command) return undefined;
+  if (command === "eval") return words.slice(1).join(" ");
+  return classifyCommandArgs(command, words.slice(1)).find(
+    (arg) => arg.recurseShell,
+  )?.token;
+}
+
+export function checkDangerousCommand(
+  options: DangerousCommandCheckOptions,
+): DangerousCommandMatch | undefined {
+  return checkDangerousCommandAtDepth(options, 0);
+}
+
+function checkDangerousCommandAtDepth(
+  {
+    command,
+    patterns,
+    useBuiltinMatchers,
+    fallbackPatterns,
+  }: DangerousCommandCheckOptions,
+  depth: number,
+): DangerousCommandMatch | undefined {
   // Recovery returns a best-effort partial AST next to the errors that
   // triggered it. Structural matching on a recovered AST only adds detections;
   // the substring fallbacks still run for every parse that did not come back
@@ -435,11 +457,33 @@ export function checkDangerousCommand({
           // Skip compound-node redirect callbacks (cmd === undefined): command
           // matchers match on words, not redirect targets.
           if (!cmd) return false;
-          const words = (cmd.words ?? []).map(wordToString);
-          const result = matchBuiltinDangerous(words);
+          const rawWords = (cmd.words ?? []).map(wordToString);
+          const words = effectiveCommandWords(rawWords);
+          let result: DangerousCommandMatch | undefined;
+          for (let end = 1; end <= rawWords.length && !result; end++) {
+            result = matchBuiltinDangerous(
+              effectiveCommandWords(rawWords.slice(0, end)),
+            );
+          }
           if (result) {
             match = result;
             return true;
+          }
+          const script = nestedShellScript(words);
+          if (script && depth < MAX_NESTED_SHELL_DEPTH) {
+            const nested = checkDangerousCommandAtDepth(
+              {
+                command: script,
+                patterns,
+                useBuiltinMatchers,
+                fallbackPatterns,
+              },
+              depth + 1,
+            );
+            if (nested) {
+              match = nested;
+              return true;
+            }
           }
           return false;
         },
