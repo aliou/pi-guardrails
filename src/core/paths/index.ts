@@ -12,5 +12,6 @@ export {
   maybePathLike,
   normalizeForDisplay,
   resolveFromCwd,
+  resolvePathWithSymlinks,
   toStorageGrant,
 } from "./path";

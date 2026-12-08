@@ -1,5 +1,13 @@
+import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+} from "node:path";
 
 /**
  * A path grant with an explicit kind.
@@ -27,6 +35,22 @@ export function expandHomePath(input: string): string {
 
 export function resolveFromCwd(input: string, cwd: string): string {
   return resolve(cwd, expandHomePath(input));
+}
+
+export function resolvePathWithSymlinks(absolutePath: string): string {
+  const missing: string[] = [];
+  let current = absolutePath;
+
+  while (true) {
+    try {
+      return join(realpathSync(current), ...missing.reverse());
+    } catch {
+      const parent = dirname(current);
+      if (parent === current) return absolutePath;
+      missing.push(basename(current));
+      current = parent;
+    }
+  }
 }
 
 /**
