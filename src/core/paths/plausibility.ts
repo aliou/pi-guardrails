@@ -86,11 +86,13 @@ const TRANSPARENT_PREFIXES = new Set([
   "command",
   "doas",
   "env",
+  "exec",
   "nice",
   "nohup",
   "shx",
   "sudo",
   "time",
+  "timeout",
   "xargs",
 ]);
 
@@ -118,42 +120,48 @@ export function effectiveCommandName(
   args: string[] = [],
 ): string | undefined {
   if (!commandName) return undefined;
-  let cmd = normalize(commandName);
-  let rest = args;
+  return effectiveCommandWords([commandName, ...args])[0];
+}
+
+export function effectiveCommandWords(words: string[]): string[] {
+  if (words.length === 0) return words;
+  let cmd = normalize(words[0] as string);
+  let rest = words.slice(1);
 
   for (let hops = 0; hops < 3; hops++) {
     let next: string | undefined;
 
     if (TRANSPARENT_PREFIXES.has(cmd)) {
       // Skip flags and `NAME=value` assignments (`env FOO=1 mkdir /x`).
-      const index = rest.findIndex(
+      let index = rest.findIndex(
         (arg) => !arg.startsWith("-") && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(arg),
       );
-      if (index === -1) return cmd;
+      if (index === -1) return [cmd, ...rest];
+      if (cmd === "timeout") index++;
       next = rest[index];
       rest = rest.slice(index + 1);
     } else if (PACKAGE_RUNNERS.has(cmd)) {
       const index = rest.findIndex((arg) => !arg.startsWith("-"));
-      if (index === -1) return cmd;
+      if (index === -1) return [cmd, ...rest];
       next = rest[index];
       rest = rest.slice(index + 1);
     } else if (SUBCOMMAND_RUNNERS[cmd]) {
       const index = rest.findIndex((arg) =>
         SUBCOMMAND_RUNNERS[cmd]?.includes(arg),
       );
-      if (index === -1) return cmd;
+      if (index === -1) return [cmd, ...rest];
       next = rest[index + 1];
       rest = rest.slice(index + 2);
     } else {
-      return cmd;
+      return [cmd, ...rest];
     }
 
-    if (!next) return cmd;
+    if (!next) return [cmd, ...rest];
     // Strip a version pin: `ctx7@latest`, `cowsay@1.2.3`.
     cmd = normalize(next.replace(/@[^@/]*$/, "") || next);
   }
 
-  return cmd;
+  return [cmd, ...rest];
 }
 
 export function createsPaths(commandName: string | undefined): boolean {
