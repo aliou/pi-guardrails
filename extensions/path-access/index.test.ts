@@ -546,10 +546,26 @@ describe("pathAccess extension hook RPC fallback", () => {
 
     expect(ctx.ui.select).toHaveBeenCalledTimes(1);
     const [title, options] = ctx.ui.select.mock.calls[0] as [string, string[]];
-    expect(title).toContain("/outside/secret.txt");
-    expect(title).toContain("outside /workspace");
-    expect(title).toContain("Directory grants apply to the parent directory");
+    expect(title).toBe(
+      "Allow read access to /outside/secret.txt? (outside /workspace)\nDirectory grants apply to the parent directory.",
+    );
     expect(options).toEqual(FILE_OPTIONS.map((option) => option.label));
+  });
+
+  it("includes the complete multiline shell command in the fallback title", async () => {
+    const { pi, ctx } = setup();
+    ctx.ui.select.mockResolvedValue("Allow once");
+    const command = `touch /outside/secret.txt\nprintf '%s\n' '${"x".repeat(2_000)}'\nrm /outside/other.txt`;
+
+    await runHandler(pi, ctx, {
+      ...bashToolCall,
+      input: { command },
+    });
+
+    const [title] = ctx.ui.select.mock.calls[0] as [string, string[]];
+    expect(title).toBe(
+      `Allow bash access to /outside/secret.txt? (outside /workspace)\nDirectory grants apply to the parent directory.\n\nCommand:\n${command}`,
+    );
   });
 
   it("falls back to ui.select with directory-only options for ls", async () => {
