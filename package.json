@@ -1,6 +1,6 @@
 {
   "name": "@aliou/pi-guardrails",
-  "version": "0.24.1",
+  "version": "0.24.2",
   "license": "MIT",
   "type": "module",
   "private": false,

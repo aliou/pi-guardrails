@@ -1,5 +1,14 @@
 # @aliou/pi-guardrails
 
+## 0.24.2
+
+### Patch Changes
+
+- 3baf8fb: Ensure auto-deny patterns take precedence over allowed command patterns.
+- 84cb659: Detect dangerous commands behind wrappers, path-qualified executables, and nested shell programs.
+- bd93156: Include the tool name and complete shell command in path-access RPC approval prompts.
+- f919747: Resolve symlinks when enforcing path access and file policies, including paths that do not exist yet.
+
 ## 0.24.1
 
 ### Patch Changes
