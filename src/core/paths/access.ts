@@ -1,4 +1,9 @@
-import { type AllowedPath, isWithinBoundary } from "./path";
+import {
+  type AllowedPath,
+  isWithinBoundary,
+  normalizeForDisplay,
+  resolvePathWithSymlinks,
+} from "./path";
 
 export type PathDecision =
   | { kind: "allow" }
@@ -36,11 +41,13 @@ export function isPathAllowed(
   absPath: string,
   allowedPaths: AllowedPath[],
 ): boolean {
+  const resolvedPath = resolvePathWithSymlinks(absPath);
   for (const entry of allowedPaths) {
+    const allowedPath = resolvePathWithSymlinks(entry.path);
     if (entry.kind === "directory") {
-      if (isWithinBoundary(absPath, entry.path)) return true;
+      if (isWithinBoundary(resolvedPath, allowedPath)) return true;
     } else {
-      if (absPath === entry.path) return true;
+      if (resolvedPath === allowedPath) return true;
     }
   }
   return false;
@@ -53,9 +60,12 @@ export function checkPathAccess(
 ): PathDecision {
   if (state.mode === "allow") return { kind: "allow" };
 
-  if (isWithinBoundary(absolutePath, state.cwd)) return { kind: "allow" };
+  const resolvedPath = resolvePathWithSymlinks(absolutePath);
+  const resolvedCwd = resolvePathWithSymlinks(state.cwd);
 
-  if (isPathAllowed(absolutePath, state.allowedPaths)) return { kind: "allow" };
+  if (isWithinBoundary(resolvedPath, resolvedCwd)) return { kind: "allow" };
+
+  if (isPathAllowed(resolvedPath, state.allowedPaths)) return { kind: "allow" };
 
   if (state.mode === "block") {
     return {
@@ -72,5 +82,9 @@ export function checkPathAccess(
     };
   }
 
-  return { kind: "ask", absolutePath, displayPath };
+  return {
+    kind: "ask",
+    absolutePath: resolvedPath,
+    displayPath: normalizeForDisplay(resolvedPath, resolvedCwd),
+  };
 }

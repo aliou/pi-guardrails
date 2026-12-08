@@ -1,4 +1,6 @@
-import { assert, describe, expect, it } from "vitest";
+import { join } from "node:path";
+import { fs, vol } from "memfs";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 import {
   checkPathAccess,
   isPathAllowed,
@@ -192,5 +194,53 @@ describe("checkPathAccess", () => {
         "allow",
       );
     });
+  });
+});
+
+describe("checkPathAccess with symlinks", () => {
+  const cwd = "/work/project";
+  const secrets = "/home/me/.ssh";
+
+  beforeEach(() => {
+    vol.fromJSON({
+      [`${secrets}/id_ed25519`]: "secret",
+      [`${cwd}/README.md`]: "hi",
+    });
+    fs.symlinkSync(secrets, `${cwd}/notes`);
+    fs.symlinkSync(`${secrets}/id_ed25519`, `${cwd}/key`);
+    fs.symlinkSync(`${cwd}/README.md`, `${cwd}/readme-link`);
+  });
+
+  const state: PathAccessState = {
+    cwd,
+    mode: "block",
+    allowedPaths: [],
+    hasUI: false,
+  };
+
+  it("allows a symlink that stays inside cwd", () => {
+    expect(
+      checkPathAccess(join(cwd, "readme-link"), "readme-link", state).kind,
+    ).toBe("allow");
+  });
+
+  it.each([
+    { desc: "a file under a symlinked directory", path: "notes/id_ed25519" },
+    { desc: "a symlinked file", path: "key" },
+    { desc: "a missing file under a symlinked directory", path: "notes/new" },
+  ])("denies $desc that resolves outside cwd", ({ path }) => {
+    expect(checkPathAccess(join(cwd, path), path, state).kind).toBe("deny");
+  });
+
+  it("shows the resolved path when prompting", () => {
+    const decision = checkPathAccess(join(cwd, "key"), "key", {
+      ...state,
+      mode: "ask",
+      hasUI: true,
+    });
+
+    assert(decision.kind === "ask");
+    expect(decision.absolutePath).toBe(`${secrets}/id_ed25519`);
+    expect(decision.displayPath).toBe(`${secrets}/id_ed25519`);
   });
 });

@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve } from "node:path";
 import type { Action, Rule } from "../../src/core";
-import { expandHomePath } from "../../src/core/paths";
+import { expandHomePath, resolvePathWithSymlinks } from "../../src/core/paths";
 import type { PolicyRule, Protection } from "../../src/shared/config";
 import {
   type CompiledPattern,
@@ -67,7 +67,7 @@ export function normalizeTarget(filePath: string, cwd: string): string {
   }
 
   const expanded = expandHomePath(filePath);
-  const absolute = resolve(cwd, expanded);
+  const absolute = resolvePathWithSymlinks(resolve(cwd, expanded));
   const rel = relative(cwd, absolute);
   if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) {
     return normalizeFilePath(rel || ".");
@@ -86,20 +86,26 @@ export function normalizeTarget(filePath: string, cwd: string): string {
 export function candidateTargetForms(filePath: string, cwd: string): string[] {
   const absolute = normalizeFilePath(resolve(cwd, expandHomePath(filePath)));
   const forms = new Set<string>();
-
-  const rel = normalizeFilePath(relative(cwd, absolute));
-  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) {
-    forms.add(rel || ".");
-  }
-
   const home = normalizeFilePath(expandHomePath("~"));
-  if (absolute === home) {
-    forms.add("~");
-  } else if (absolute.startsWith(`${home}/`)) {
-    forms.add(`~/${absolute.slice(home.length + 1)}`);
+
+  for (const target of new Set([
+    absolute,
+    normalizeFilePath(resolvePathWithSymlinks(absolute)),
+  ])) {
+    const rel = normalizeFilePath(relative(cwd, target));
+    if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) {
+      forms.add(rel || ".");
+    }
+
+    if (target === home) {
+      forms.add("~");
+    } else if (target.startsWith(`${home}/`)) {
+      forms.add(`~/${target.slice(home.length + 1)}`);
+    }
+
+    forms.add(target);
   }
 
-  forms.add(absolute);
   return [...forms];
 }
 
@@ -111,7 +117,9 @@ function isLocationAnchored(pattern: CompiledPattern): boolean {
 }
 
 function isWithinCwd(filePath: string, cwd: string): boolean {
-  const absolute = resolve(cwd, expandHomePath(filePath));
+  const absolute = resolvePathWithSymlinks(
+    resolve(cwd, expandHomePath(filePath)),
+  );
   const rel = relative(cwd, absolute);
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 }

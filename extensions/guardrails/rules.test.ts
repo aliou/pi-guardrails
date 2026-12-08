@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { vol } from "memfs";
+import { fs, vol } from "memfs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   candidateTargetForms,
@@ -289,6 +289,26 @@ describe("createPolicyRules", () => {
       await expect(
         rule.check({ kind: "file", path: "certs/server.pem" }),
       ).resolves.toMatchObject({ kind: "match" });
+    });
+  });
+
+  it("matches location-anchored policies against resolved symlink targets", async () => {
+    vol.fromJSON({
+      "/home/me/.ssh/id_ed25519": "secret",
+      "/repo/README.md": "hi",
+    });
+    fs.symlinkSync("/home/me/.ssh", "/repo/notes");
+    const rule = singleRule(cwd, {
+      id: "ssh",
+      patterns: [{ pattern: "/home/me/.ssh/**" }],
+      protection: "noAccess",
+    });
+
+    await expect(
+      rule.check({ kind: "file", path: "/repo/notes/id_ed25519" }),
+    ).resolves.toMatchObject({
+      kind: "match",
+      metadata: { path: "/home/me/.ssh/id_ed25519" },
     });
   });
 
