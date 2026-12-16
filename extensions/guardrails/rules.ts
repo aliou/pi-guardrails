@@ -22,7 +22,7 @@ export type CompiledPolicy = {
   allowedPatterns: CompiledPattern[];
   onlyIfExists: boolean;
   respectCwd: boolean;
-  blockMessage: string;
+  blockMessage?: string;
 };
 
 const DEFAULT_BLOCK_MESSAGES: Record<Protection, string> = {
@@ -50,8 +50,7 @@ export function compilePolicies(rules: PolicyRule[]): CompiledPolicy[] {
       allowedPatterns: compileFilePatterns(rule.allowedPatterns ?? []),
       onlyIfExists: rule.onlyIfExists ?? true,
       respectCwd: rule.respectCwd ?? true,
-      blockMessage:
-        rule.blockMessage ?? DEFAULT_BLOCK_MESSAGES[rule.protection],
+      blockMessage: rule.blockMessage,
     }));
 }
 
@@ -169,9 +168,14 @@ export function createPolicyRules(
         }
       }
       if (policy.protection === "none") return { kind: "pass" };
+      const message =
+        policy.blockMessage ??
+        (action.origin === "bash" && policy.protection === "readOnly"
+          ? "Commands naming {file} are not allowed: {file} is read-only. Inspect it with the read tool."
+          : DEFAULT_BLOCK_MESSAGES[policy.protection]);
       return {
         kind: "match",
-        reason: policy.blockMessage.replace("{file}", path),
+        reason: message.replace("{file}", path),
         metadata: { ruleId: policy.id, protection: policy.protection, path },
       };
     },

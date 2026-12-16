@@ -84,6 +84,45 @@ describe("compilePolicies", () => {
 describe("createPolicyRules", () => {
   const cwd = "/repo";
 
+  it("blocks bash-origin reads with command wording, not write wording", async () => {
+    vol.fromJSON({ "/repo/.env": "SECRET=1" });
+    const rule = singleRule(cwd, {
+      id: "secrets",
+      name: "Secrets",
+      patterns: [{ pattern: ".env" }],
+      protection: "readOnly",
+    });
+
+    const result = await rule.check({
+      kind: "file",
+      path: join(cwd, ".env"),
+      origin: "bash",
+    });
+    expect(result).toMatchObject({ kind: "match" });
+    if (result.kind === "match") {
+      expect(result.reason).toContain("Commands naming");
+      expect(result.reason).not.toContain("Writing to");
+    }
+  });
+
+  it("prefers a custom blockMessage over origin-specific defaults", async () => {
+    vol.fromJSON({ "/repo/.env": "SECRET=1" });
+    const rule = singleRule(cwd, {
+      id: "secrets",
+      name: "Secrets",
+      patterns: [{ pattern: ".env" }],
+      protection: "readOnly",
+      blockMessage: "Hands off {file}.",
+    });
+
+    const result = await rule.check({
+      kind: "file",
+      path: join(cwd, ".env"),
+      origin: "bash",
+    });
+    expect(result).toMatchObject({ kind: "match", reason: "Hands off .env." });
+  });
+
   it("matches protected files and returns policy metadata", async () => {
     vol.fromJSON({ "/repo/.env": "SECRET=1" });
     const rule = singleRule(cwd, {
