@@ -1,5 +1,5 @@
 import { truncateToWidth } from "@aliou/pi-utils-ui";
-import { DynamicBorder } from "@earendil-works/pi-coding-agent";
+import { DynamicBorder, highlightCode } from "@earendil-works/pi-coding-agent";
 import {
   Container,
   Key,
@@ -9,12 +9,19 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import type { CommandSpan } from "../../src/core/commands";
 import { createInputGuard } from "../../src/shared/input-guard";
 
 interface MinimalTheme {
   fg(color: string, text: string): string;
   bg(color: string, text: string): string;
   bold(text: string): string;
+  inverse(text: string): string;
+}
+
+export interface PermissionGateConfirmOptions {
+  highlightSpans?: readonly CommandSpan[];
+  language?: string;
 }
 
 interface NumberedWrappedRow {
@@ -30,21 +37,81 @@ interface CommandViewportState {
 }
 
 const COMMAND_VIEWPORT_LINES = 12;
+const ESC = "\x1b";
+const DISPLAY_ESC = "\u241b";
+
+function highlightSegment(
+  text: string,
+  language: string,
+  theme: Pick<MinimalTheme, "fg">,
+): string {
+  try {
+    return highlightCode(text, language)[0] ?? "";
+  } catch {
+    return theme.fg("text", text);
+  }
+}
+
+function buildStyledLogicalLines(
+  command: string,
+  theme: Pick<MinimalTheme, "fg" | "inverse">,
+  options?: PermissionGateConfirmOptions,
+): string[] {
+  const safeCommand = command.replaceAll(ESC, DISPLAY_ESC);
+  const rawLines = safeCommand.split("\n");
+  const language = options?.language ?? "bash";
+  const spans = options?.highlightSpans ?? [];
+
+  const result: string[] = [];
+  let lineStart = 0;
+
+  for (const rawLine of rawLines) {
+    const lineEnd = lineStart + rawLine.length;
+    let rendered = "";
+    let cursor = 0;
+
+    for (const span of spans) {
+      if (span.end <= lineStart) continue;
+      if (span.start >= lineEnd) break;
+      const start = Math.max(0, span.start - lineStart);
+      const end = Math.min(rawLine.length, span.end - lineStart);
+      if (end <= start) continue;
+
+      if (start > cursor) {
+        rendered += highlightSegment(
+          rawLine.slice(cursor, start),
+          language,
+          theme,
+        );
+      }
+      rendered += theme.inverse(rawLine.slice(start, end));
+      cursor = end;
+    }
+
+    if (cursor < rawLine.length) {
+      rendered += highlightSegment(rawLine.slice(cursor), language, theme);
+    }
+
+    result.push(rendered);
+    lineStart = lineEnd + 1;
+  }
+
+  return result;
+}
 
 function buildNumberedWrappedLines(
-  command: string,
+  styledLines: readonly string[],
   contentWidth: number,
   theme: Pick<MinimalTheme, "fg">,
 ): NumberedWrappedRow[] {
-  const logicalLines = command.split("\n");
-  const lineNumberWidth = Math.max(2, String(logicalLines.length).length);
+  const lineNumberWidth = Math.max(2, String(styledLines.length).length);
   const prefixSpacing = 1;
   const textWidth = Math.max(1, contentWidth - lineNumberWidth - prefixSpacing);
   const rows: Array<{ logicalLineNumber: number; rendered: string }> = [];
 
-  for (const [index, logicalLine] of logicalLines.entries()) {
+  for (const [index, styledLine] of styledLines.entries()) {
     const lineNumber = index + 1;
-    const wrapped = wrapTextWithAnsi(theme.fg("text", logicalLine), textWidth);
+    const wrapped = wrapTextWithAnsi(styledLine, textWidth);
     const wrappedLines = wrapped.length > 0 ? wrapped : [""];
     const prefix = theme.fg(
       "dim",
@@ -52,9 +119,10 @@ function buildNumberedWrappedLines(
     );
 
     for (const line of wrappedLines) {
+      const closedLine = line.includes(`${ESC}[`) ? `${line}${ESC}[0m` : line;
       rows.push({
         logicalLineNumber: lineNumber,
-        rendered: `${prefix} ${line}`,
+        rendered: `${prefix} ${closedLine}`,
       });
     }
   }
@@ -63,11 +131,15 @@ function buildNumberedWrappedLines(
 }
 
 function getCommandViewportState(
-  command: string,
+  styledLines: readonly string[],
   contentWidth: number,
   theme: Pick<MinimalTheme, "fg">,
 ): CommandViewportState {
-  const numberedRows = buildNumberedWrappedLines(command, contentWidth, theme);
+  const numberedRows = buildNumberedWrappedLines(
+    styledLines,
+    contentWidth,
+    theme,
+  );
   const pinnedRows = numberedRows.filter((row) => row.logicalLineNumber === 1);
   const scrollableRows = numberedRows.filter(
     (row) => row.logicalLineNumber !== 1,
@@ -100,6 +172,7 @@ export function createPermissionGateConfirmComponent(
   command: string,
   description: string,
   inputGuardMs?: number,
+  options?: PermissionGateConfirmOptions,
 ) {
   return (
     tui: { terminal: { rows: number; columns: number }; requestRender(): void },
@@ -112,6 +185,7 @@ export function createPermissionGateConfirmComponent(
     const done: typeof onResult = (result) => {
       if (armed) onResult(result);
     };
+    const styledLines = buildStyledLogicalLines(command, theme, options);
     const container = new Container();
     const redBorder = (s: string) => theme.fg("error", s);
     const dimBorder = (s: string) => theme.fg("dim", s);
@@ -163,7 +237,7 @@ export function createPermissionGateConfirmComponent(
           pinnedRows,
           scrollWindowLines,
           scrollableRows,
-        } = getCommandViewportState(command, contentWidth, theme);
+        } = getCommandViewportState(styledLines, contentWidth, theme);
         scrollOffset = Math.max(0, Math.min(scrollOffset, maxScrollOffset));
 
         const visibleScrollableRows = scrollableRows.slice(
@@ -198,7 +272,7 @@ export function createPermissionGateConfirmComponent(
         armed = tick();
         const contentWidth = Math.max(1, tui.terminal.columns - 4);
         const { maxScrollOffset } = getCommandViewportState(
-          command,
+          styledLines,
           contentWidth,
           theme,
         );
