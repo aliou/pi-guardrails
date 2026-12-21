@@ -3,7 +3,7 @@ import {
   type ExtensionAPI,
   isToolCallEventType,
 } from "@earendil-works/pi-coding-agent";
-import { checkAction } from "../../src/core";
+import { checkAction, findDangerousCommandSpans } from "../../src/core";
 import { configLoader } from "../../src/shared/config";
 import {
   createDelegateRoster,
@@ -161,6 +161,14 @@ export default async function permissionGate(pi: ExtensionAPI) {
           command,
           safety.reason,
           config.prompts.inputGuardMs,
+          {
+            highlightSpans: findDangerousCommandSpans(
+              command,
+              config.permissionGate.patterns,
+              config.permissionGate.useBuiltinMatchers,
+            ),
+            language: toolName === "powershell" ? "powershell" : "bash",
+          },
         ),
         {
           blocked: {
