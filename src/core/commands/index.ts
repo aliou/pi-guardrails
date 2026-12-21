@@ -1,5 +1,6 @@
 export type {
   CommandPattern,
+  CommandSpan,
   CompiledCommandPattern,
   DangerousCommandCheckOptions,
   DangerousCommandMatch,
@@ -11,5 +12,6 @@ export {
   checkDangerousCommand,
   compileCommandPattern,
   compileCommandPatterns,
+  findDangerousCommandSpans,
   matchDangerousCommand,
 } from "./dangerous";
