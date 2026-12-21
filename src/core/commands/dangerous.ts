@@ -24,6 +24,11 @@ export interface CompiledCommandPattern {
   source: CommandPattern;
 }
 
+export interface CommandSpan {
+  start: number;
+  end: number;
+}
+
 export interface DangerousCommandMatch {
   description: string;
   pattern: string;
@@ -418,6 +423,128 @@ function nestedShellScript(words: string[]): string | undefined {
   )?.token;
 }
 
+function tryParse(command: string): {
+  ast: Program | undefined;
+  parsedCleanly: boolean;
+} {
+  try {
+    const result = parse(command, { recoverErrors: true });
+    return {
+      ast: result.ast,
+      parsedCleanly: (result.errors?.length ?? 0) === 0,
+    };
+  } catch {
+    return { ast: undefined, parsedCleanly: false };
+  }
+}
+
+function findSubstringSpans(text: string, needle: string): CommandSpan[] {
+  if (!needle) return [];
+  const spans: CommandSpan[] = [];
+  for (
+    let i = text.indexOf(needle);
+    i !== -1;
+    i = text.indexOf(needle, i + needle.length)
+  ) {
+    spans.push({ start: i, end: i + needle.length });
+  }
+  return spans;
+}
+
+function findPatternSpans(
+  command: string,
+  pattern: CommandPattern,
+): CommandSpan[] {
+  if (!pattern.pattern) return [];
+  if (!pattern.regex) return findSubstringSpans(command, pattern.pattern);
+  try {
+    const re = new RegExp(pattern.pattern, "g");
+    const spans: CommandSpan[] = [];
+    for (const match of command.matchAll(re)) {
+      if (match[0].length > 0) {
+        spans.push({ start: match.index, end: match.index + match[0].length });
+      }
+    }
+    return spans;
+  } catch {
+    return [];
+  }
+}
+
+function mergeSpans(spans: readonly CommandSpan[]): CommandSpan[] {
+  const sorted = [...spans].sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: CommandSpan[] = [];
+  for (const span of sorted) {
+    const prev = merged[merged.length - 1];
+    if (prev && span.start <= prev.end) {
+      prev.end = Math.max(prev.end, span.end);
+    } else {
+      merged.push({ start: span.start, end: span.end });
+    }
+  }
+  return merged;
+}
+
+function skipBuiltinKeyword(
+  source: CommandPattern,
+  useBuiltinMatchers: boolean,
+  parsedCleanly: boolean,
+): boolean {
+  return (
+    useBuiltinMatchers &&
+    parsedCleanly &&
+    !source.regex &&
+    BUILTIN_KEYWORD_PATTERNS.has(source.pattern)
+  );
+}
+
+export function findDangerousCommandSpans(
+  command: string,
+  patterns: readonly CommandPattern[],
+  useBuiltinMatchers: boolean,
+): CommandSpan[] {
+  const { ast, parsedCleanly } = tryParse(command);
+  const spans: CommandSpan[] = [];
+
+  if (useBuiltinMatchers) {
+    if (ast && ast.body.length > 0) {
+      walkCommands(ast, (cmd, redirects) => {
+        if (!cmd) return false;
+        const start = cmd.pos?.offset;
+        const end = Math.max(
+          cmd.end?.offset ?? 0,
+          ...(redirects ?? []).map((r) => r.end?.offset ?? 0),
+        );
+        if (
+          start !== undefined &&
+          end > start &&
+          checkDangerousCommand({
+            command: command.slice(start, end),
+            patterns: [],
+            fallbackPatterns: [],
+            useBuiltinMatchers: true,
+          })
+        ) {
+          spans.push({ start, end });
+        }
+        return false;
+      });
+    }
+    if (!parsedCleanly) {
+      for (const pattern of patterns) {
+        spans.push(...findSubstringSpans(command, pattern.pattern));
+      }
+    }
+  }
+
+  for (const source of patterns) {
+    if (skipBuiltinKeyword(source, useBuiltinMatchers, parsedCleanly)) continue;
+    spans.push(...findPatternSpans(command, source));
+  }
+
+  return mergeSpans(spans);
+}
+
 export function checkDangerousCommand(
   options: DangerousCommandCheckOptions,
 ): DangerousCommandMatch | undefined {
@@ -438,15 +565,7 @@ function checkDangerousCommandAtDepth(
   // the substring fallbacks still run for every parse that did not come back
   // clean, so a partial AST is never the sole basis for treating a command as
   // safe.
-  let parsedCleanly = false;
-  let ast: Program | undefined;
-  try {
-    const result = parse(command, { recoverErrors: true });
-    ast = result.ast;
-    parsedCleanly = (result.errors?.length ?? 0) === 0;
-  } catch {
-    ast = undefined;
-  }
+  const { ast, parsedCleanly } = tryParse(command);
 
   if (useBuiltinMatchers) {
     if (ast && ast.body.length > 0) {
@@ -505,14 +624,7 @@ function checkDangerousCommandAtDepth(
 
   for (const compiled of patterns) {
     const source = compiled.source;
-    if (
-      useBuiltinMatchers &&
-      parsedCleanly &&
-      !source.regex &&
-      BUILTIN_KEYWORD_PATTERNS.has(source.pattern)
-    ) {
-      continue;
-    }
+    if (skipBuiltinKeyword(source, useBuiltinMatchers, parsedCleanly)) continue;
 
     if (compiled.test(command)) {
       return {
