@@ -1,13 +1,23 @@
+import { initTheme } from "@earendil-works/pi-coding-agent";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NOOP_THEME } from "../../tests/utils/theme";
-import { createPermissionGateConfirmComponent } from "./prompt";
+import {
+  createPermissionGateConfirmComponent,
+  type PermissionGateConfirmOptions,
+} from "./prompt";
 
 type ConfirmResult = "allow" | "allow-session" | "deny" | "stop";
+
+type PromptTheme = Parameters<
+  ReturnType<typeof createPermissionGateConfirmComponent>
+>[1];
 
 function mount(
   command: string,
   description = "recursive delete",
   inputGuardMs = 0,
+  options?: PermissionGateConfirmOptions,
+  theme: PromptTheme = NOOP_THEME,
 ) {
   let captured: ConfirmResult | undefined;
   const done = (result: ConfirmResult) => {
@@ -23,7 +33,8 @@ function mount(
     command,
     description,
     inputGuardMs,
-  )(tui, NOOP_THEME, {}, done);
+    options,
+  )(tui, theme, {}, done);
 
   return {
     component,
@@ -143,6 +154,132 @@ describe("createPermissionGateConfirmComponent", () => {
       vi.advanceTimersByTime(500);
       component.handleInput("y");
       expect(result()).toBeUndefined();
+    });
+  });
+
+  describe("highlighting", () => {
+    const ESC = "\x1b";
+    const TAG_THEME = {
+      ...NOOP_THEME,
+      inverse: (t: string) => `<INV>${t}</INV>`,
+    } as PromptTheme;
+    const ANSI_INVERSE_THEME = {
+      ...NOOP_THEME,
+      inverse: (t: string) => `${ESC}[7m${t}${ESC}[27m`,
+    } as PromptTheme;
+
+    it("inverts matched spans on single and multiple lines when Pi theme is uninitialized", () => {
+      const command = "echo ok && rm -rf /tmp/a\nrm -rf \\\n  /tmp/b\necho end";
+      const firstStart = command.indexOf("rm -rf /tmp/a");
+      const secondStart = command.indexOf("rm -rf \\");
+      const secondEnd = command.indexOf("/tmp/b") + "/tmp/b".length;
+      const { component } = mount(
+        command,
+        "recursive force delete",
+        0,
+        {
+          highlightSpans: [
+            { start: firstStart, end: firstStart + "rm -rf /tmp/a".length },
+            { start: secondStart, end: secondEnd },
+          ],
+        },
+        TAG_THEME,
+      );
+
+      const output = component.render(80).join("\n");
+      expect(output).toContain(" 1 echo ok && <INV>rm -rf /tmp/a</INV>");
+      expect(output).toContain(" 2 <INV>rm -rf \\</INV>");
+      expect(output).toContain(" 3 <INV>  /tmp/b</INV>");
+      expect(output).toContain(" 4 echo end");
+    });
+
+    it("resets reverse video at wrapped row boundaries so prefixes and padding stay un-inverted", () => {
+      const command =
+        "echo start && rm -rf /very/long/path/that/wraps/across/lines && echo end";
+      const target = "rm -rf /very/long/path/that/wraps/across/lines";
+      const start = command.indexOf(target);
+      const { component } = mount(
+        command,
+        "recursive force delete",
+        0,
+        { highlightSpans: [{ start, end: start + target.length }] },
+        ANSI_INVERSE_THEME,
+      );
+
+      const lines = component.render(40);
+      const commandRows = lines.filter((line) => /^\s+1\s/.test(line));
+      expect(commandRows.length).toBeGreaterThan(1);
+
+      const invertedPrefixRe = new RegExp(
+        `^\\s*${ESC}\\[[0-9;]*7[0-9;]*m\\s*1`,
+      );
+      const closedTailRe = new RegExp(`${ESC}\\[(27|0)m\\s*$`);
+
+      for (const row of commandRows) {
+        expect(row).not.toMatch(invertedPrefixRe);
+        const lastOpen = row.lastIndexOf(`${ESC}[7`);
+        if (lastOpen !== -1) {
+          expect(row.slice(lastOpen)).toMatch(closedTailRe);
+        }
+      }
+    });
+
+    it("syntax-highlights bash and powershell commands and inverts matched spans when Pi theme is initialized", () => {
+      initTheme(undefined, false);
+
+      const command = 'echo "hello" && rm -rf /tmp/x';
+      const start = command.indexOf("rm -rf /tmp/x");
+      const { component } = mount(
+        command,
+        "recursive force delete",
+        0,
+        {
+          highlightSpans: [{ start, end: start + "rm -rf /tmp/x".length }],
+          language: "bash",
+        },
+        ANSI_INVERSE_THEME,
+      );
+
+      const output = component.render(80).join("\n");
+      expect(output).toMatch(new RegExp(`${ESC}\\[[0-9;]+mecho${ESC}\\[39m`));
+      expect(output).toContain(`${ESC}[7mrm -rf /tmp/x${ESC}[27m`);
+
+      const psCommand = 'Write-Host "ok"; Remove-Item -Recurse -Force .\\dir';
+      const psStart = psCommand.indexOf("Remove-Item");
+      const { component: psComponent } = mount(
+        psCommand,
+        "recursive delete",
+        0,
+        {
+          highlightSpans: [
+            { start: psStart, end: psStart + "Remove-Item".length },
+          ],
+          language: "powershell",
+        },
+        ANSI_INVERSE_THEME,
+      );
+      const psOutput = psComponent.render(80).join("\n");
+      expect(psOutput).toContain(`${ESC}[7mRemove-Item${ESC}[27m`);
+    });
+
+    it("neutralizes raw ESC bytes in commands so spans stay aligned and reverse video stays active", () => {
+      const target = `rm -rf /tmp/${ESC}[27mx`;
+      const command = `echo ok && ${target} && echo safe`;
+      const start = command.indexOf(target);
+      const { component } = mount(
+        command,
+        "recursive force delete",
+        0,
+        {
+          highlightSpans: [{ start, end: start + target.length }],
+          language: "bash",
+        },
+        ANSI_INVERSE_THEME,
+      );
+
+      const output = component.render(80).join("\n");
+      expect(output).toContain(`${ESC}[7mrm -rf /tmp/\u241b[27mx${ESC}[27m`);
+      expect(output).not.toContain(`${ESC}[27mx`);
     });
   });
 });

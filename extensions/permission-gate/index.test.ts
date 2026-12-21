@@ -23,6 +23,7 @@ import {
   GUARDRAILS_PROMPT_OPENED_EVENT,
   type GuardrailsPromptOpenedPayload,
 } from "../../src/shared/events";
+import { NOOP_THEME } from "../../tests/utils/theme";
 import permissionGate from "./index";
 
 function makeConfig(overrides: Record<string, unknown> = {}): ResolvedConfig {
@@ -406,5 +407,57 @@ describe("permissionGate auto-deny vs allowed patterns", () => {
       block: true,
       reason: "Command auto-denied: no force push",
     });
+  });
+});
+
+describe("permissionGate prompt highlighting integration", () => {
+  it("highlights the matched dangerous command inside the custom prompt component", async () => {
+    vi.mocked(configLoader.getConfig).mockReturnValue(
+      makeConfig({
+        patterns: [
+          { pattern: "rm -rf", description: "recursive force delete" },
+        ],
+        useBuiltinMatchers: true,
+      }),
+    );
+
+    const pi = createMock<ExtensionAPI>();
+    await permissionGate(pi);
+    const handler = registeredToolCallHandler(pi);
+    assert(handler, "tool_call handler should be registered");
+
+    let rendered = "";
+    const tagTheme = {
+      ...NOOP_THEME,
+      inverse: (t: string) => `<INV>${t}</INV>`,
+    };
+    const ctx = createCtx({
+      ui: {
+        custom: vi.fn().mockImplementation(async (factory) => {
+          const component = factory(
+            { terminal: { rows: 40, columns: 80 }, requestRender: vi.fn() },
+            tagTheme,
+            {},
+            vi.fn(),
+          );
+          rendered = component.render(80).join("\n");
+          return "deny";
+        }),
+        select: vi.fn(),
+      },
+    });
+
+    await handler(
+      {
+        type: "tool_call",
+        toolCallId: "highlight-call",
+        toolName: "bash",
+        input: { command: "echo safe && rm -rf /tmp/build && echo done" },
+      } satisfies BashToolCallEvent,
+      ctx,
+    );
+
+    expect(rendered).toContain("<INV>rm -rf /tmp/build</INV>");
+    expect(rendered).not.toContain("<INV>echo safe");
   });
 });
