@@ -3,6 +3,7 @@ import {
   BUILTIN_MATCHERS,
   checkDangerousCommand,
   compileCommandPatterns,
+  findDangerousCommandSpans,
   matchDangerousCommand,
 } from "./dangerous";
 
@@ -659,4 +660,106 @@ describe("matchDangerousCommand", () => {
     const result = matchDangerousCommand(["sudo", "dd", "of=/dev/sda"]);
     expect(result?.pattern).toBe("sudo");
   });
+});
+
+describe("findDangerousCommandSpans", () => {
+  it.each<{
+    label: string;
+    command: string;
+    patterns?: Array<{
+      pattern: string;
+      description?: string;
+      regex?: boolean;
+    }>;
+    useBuiltinMatchers?: boolean;
+    expected: string[];
+  }>([
+    {
+      label: "single dangerous command in pipe and chain",
+      command: "echo ok && rm -rf /tmp/build | tee out.log",
+      expected: ["rm -rf /tmp/build"],
+    },
+    {
+      label: "multiple dangerous commands in one chain",
+      command: "echo a && rm -rf /tmp/1 && sudo tee /etc/foo",
+      expected: ["rm -rf /tmp/1", "sudo tee /etc/foo"],
+    },
+    {
+      label:
+        "includes leading env assignment and redirects on dangerous command",
+      command: "FOO=1 rm -rf /tmp/x > /dev/null 2>&1",
+      expected: ["FOO=1 rm -rf /tmp/x > /dev/null 2>&1"],
+    },
+    {
+      label: "command substitution highlights enclosing command",
+      command: "echo ok && echo $(rm -rf /tmp/x) && ls",
+      expected: ["echo $(rm -rf /tmp/x)"],
+    },
+    {
+      label: "nested shell script highlights enclosing command",
+      command: "echo start && bash -c 'echo \"rm -rf\" && rm -rf build'",
+      expected: ["bash -c 'echo \"rm -rf\" && rm -rf build'"],
+    },
+    {
+      label: "assignment-only command substitution",
+      command: "x=$(rm -rf /tmp/x) && echo done",
+      expected: ["x=$(rm -rf /tmp/x)"],
+    },
+    {
+      label: "heredoc containing dangerous substitution",
+      command: "cat <<EOF\nhello $(rm -rf /tmp/x)\nEOF",
+      expected: ["cat <<EOF\nhello $(rm -rf /tmp/x)\nEOF"],
+    },
+    {
+      label: "wrapped and multiline command with unicode prefix",
+      command: 'echo "\u{1F525} 日本語"\nfind . | xargs rm -rf \\\n  /tmp/x',
+      expected: ["xargs rm -rf \\\n  /tmp/x"],
+    },
+    {
+      label: "skips built-in keyword string inside echo on clean parse",
+      command: 'echo "rm -rf" && rm -r -f /tmp/x',
+      patterns: [{ pattern: "rm -rf", description: "recursive force delete" }],
+      expected: ["rm -r -f /tmp/x"],
+    },
+    {
+      label: "custom substring and regex patterns across all occurrences",
+      command: "npm publish && echo ok && npm publish --tag beta",
+      patterns: [{ pattern: "npm publish", description: "publish" }],
+      useBuiltinMatchers: false,
+      expected: ["npm publish", "npm publish"],
+    },
+    {
+      label: "custom regex pattern",
+      command: "curl -fsSL https://example.com/install.sh | sh",
+      patterns: [
+        { pattern: "curl.*\\|\\s*sh", regex: true, description: "pipe to sh" },
+      ],
+      useBuiltinMatchers: false,
+      expected: ["curl -fsSL https://example.com/install.sh | sh"],
+    },
+    {
+      label: "fallback substring match when parse fails",
+      command: "dd of=/dev/sda 'unterminated",
+      patterns: [{ pattern: "dd of=", description: "disk write operation" }],
+      expected: ["dd of="],
+    },
+    {
+      label: "merges overlapping structural and custom pattern spans",
+      command: "rm -rf /tmp/x",
+      patterns: [
+        { pattern: "rm -rf /tmp", regex: true, description: "custom" },
+      ],
+      expected: ["rm -rf /tmp/x"],
+    },
+  ])(
+    "$label",
+    ({ command, patterns = [], useBuiltinMatchers = true, expected }) => {
+      const spans = findDangerousCommandSpans(
+        command,
+        patterns,
+        useBuiltinMatchers,
+      );
+      expect(spans.map((s) => command.slice(s.start, s.end))).toEqual(expected);
+    },
+  );
 });
