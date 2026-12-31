@@ -1,5 +1,11 @@
 # @aliou/pi-guardrails
 
+## 0.24.3
+
+### Patch Changes
+
+- e897f9d: Fix file policies not applying to some bash commands, such as those with numeric comparisons in `[[ ]]`.
+
 ## 0.24.2
 
 ### Patch Changes
