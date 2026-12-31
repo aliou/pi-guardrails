@@ -30,6 +30,20 @@ export function wordToString(word: Word): string {
   return word.parts.map(partToString).join("");
 }
 
+export function wordToGlob(word: Word): string | undefined {
+  const hasGlob = word.parts.some(
+    (part) => part.type === "Literal" && /[*?[]/.test(part.value),
+  );
+  if (!hasGlob) return undefined;
+  return word.parts
+    .map((part) =>
+      part.type === "Literal"
+        ? part.value
+        : partToString(part).replace(/[*?[{]/g, "[$&]"),
+    )
+    .join("");
+}
+
 function partToString(part: WordPart): string {
   switch (part.type) {
     case "Literal":

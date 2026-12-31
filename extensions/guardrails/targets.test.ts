@@ -1,8 +1,19 @@
 import { join } from "node:path";
 import { vol } from "memfs";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { compilePolicies } from "./rules";
 import { extractTargets } from "./targets";
+
+async function protectedPaths(command: string, pattern: string) {
+  const targets = await extractTargets(
+    { toolName: "bash", input: { command } },
+    "/repo",
+    compilePolicies([
+      { id: "protected", patterns: [{ pattern }], protection: "noAccess" },
+    ]),
+  );
+  return targets.map((target) => target.path);
+}
 
 describe("extractTargets", () => {
   describe("executable substitutions", () => {
@@ -105,6 +116,76 @@ describe("extractTargets", () => {
           policies,
         ),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe("globs", () => {
+    beforeEach(() => {
+      vol.fromJSON({
+        "/repo/.env": "TOKEN=secret",
+        "/repo/.env.example": "TOKEN=",
+        "/repo/README.md": "hello",
+        "/repo/locked.json": "{}",
+        "/repo/config/.env": "TOKEN=secret",
+        "/repo/config/app.json": "{}",
+      });
+    });
+
+    it.each([
+      "curl --noproxy '*' http://example.com",
+      'curl --noproxy "*" http://example.com',
+      "curl --noproxy \\* http://example.com",
+      "curl --noproxy * http://example.com",
+      "wc -c *",
+      "ls config/*",
+      "grep '.*' README.md",
+      "sed 's/[^a]*//' README.md",
+      "[[ 1 -gt 0 ]] && curl --noproxy '*' http://example.com",
+    ])("does not reach dotfiles in %j", async (command) => {
+      await expect(protectedPaths(command, ".env")).resolves.toEqual([]);
+    });
+
+    it.each([
+      ["cat ./.env*", "/repo/.env"],
+      ["cat /repo/.env*", "/repo/.env"],
+      ["cat config/.e*", "/repo/config/.env"],
+      ["cat */.env", "/repo/config/.env"],
+      ["[[ 1 -gt 0 ]] && cat ./.env*", "/repo/.env"],
+    ])("expands %j like the shell", async (command, path) => {
+      await expect(protectedPaths(command, ".env")).resolves.toEqual([path]);
+    });
+
+    it.each([
+      "cat .env*",
+      "cd config && cat .env*",
+      "cat '.e'*",
+      "find . -name '*.env'",
+      "find . -name *.env",
+      "sudo find . -name '.e*'",
+      "rg TOKEN --hidden -g '*.env'",
+    ])("finds files the program can match in %j", async (command) => {
+      await expect(protectedPaths(command, ".env")).resolves.toEqual([
+        "/repo/.env",
+        "/repo/config/.env",
+      ]);
+    });
+
+    it("expands only unquoted globs to visible files", async () => {
+      await expect(protectedPaths("wc -c *", "locked.json")).resolves.toEqual([
+        "/repo/locked.json",
+      ]);
+      await expect(
+        protectedPaths("curl --noproxy '*' http://example.com", "locked.json"),
+      ).resolves.toEqual([]);
+    });
+
+    it("expands a trailing slash to directories only", async () => {
+      await expect(protectedPaths("ls -d */", "locked.json")).resolves.toEqual(
+        [],
+      );
+      await expect(protectedPaths("ls -d */", "config")).resolves.toEqual([
+        "/repo/config",
+      ]);
     });
   });
 

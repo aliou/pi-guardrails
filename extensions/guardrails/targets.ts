@@ -1,13 +1,22 @@
-import { parse } from "@aliou/sh";
+import { basename } from "node:path";
+import { parse, type Word } from "@aliou/sh";
+import { expandHomePath } from "../../src/core/paths";
 import {
   isFdDuplicationRedirect,
   isHeredocRedirect,
   takesNoFileOperands,
   walkCommands,
   wordHasExpansion,
+  wordToGlob,
   wordToString,
 } from "../../src/core/shell";
-import { type ExecFn, expandGlob, hasGlobChars } from "../../src/shared/glob";
+import {
+  expandGlob,
+  globMatchesDotfiles,
+  globNamesFile,
+  hasGlobChars,
+  listFiles,
+} from "../../src/shared/glob";
 import type { CompiledPolicy } from "./rules";
 import { candidateTargetForms, normalizeTarget } from "./rules";
 
@@ -22,20 +31,10 @@ export interface ExtractedTarget {
   unresolved: boolean;
 }
 
-async function expandCandidate(
-  candidate: string,
-  exec?: ExecFn,
-): Promise<string[]> {
-  if (!hasGlobChars(candidate)) return [candidate];
-  const matches = await expandGlob(candidate, { exec });
-  return matches.length > 0 ? matches : [candidate];
-}
-
 export async function extractTargets(
   event: { toolName: string; input: Record<string, unknown> },
   cwd: string,
   policies: CompiledPolicy[],
-  exec?: ExecFn,
 ): Promise<ExtractedTarget[]> {
   if (
     ["read", "write", "edit", "grep", "find", "ls"].includes(event.toolName)
@@ -49,9 +48,33 @@ export async function extractTargets(
   if (event.toolName !== "bash") return [];
   const command = String(event.input.command ?? "");
   const targets = new Map<string, boolean>();
-  const maybeAdd = async (candidate: string, unresolved: boolean) => {
+  let cwdFiles: Promise<string[]> | undefined;
+
+  const resolveCandidate = async (
+    candidate: string,
+    glob: string | undefined,
+  ): Promise<string[]> => {
+    if (!hasGlobChars(candidate)) return [candidate];
+    const matches = glob ? await expandGlob(expandHomePath(glob), cwd) : [];
+    if (globNamesFile(candidate)) {
+      cwdFiles ??= listFiles(cwd);
+      const files = await cwdFiles;
+      matches.push(
+        ...files.filter((file) =>
+          globMatchesDotfiles(basename(file), candidate),
+        ),
+      );
+    }
+    return matches.length > 0 ? matches : [candidate];
+  };
+
+  const maybeAdd = async (
+    candidate: string,
+    unresolved: boolean,
+    glob: string | undefined,
+  ) => {
     if (!candidate || candidate.startsWith("-")) return;
-    for (const file of await expandCandidate(candidate, exec)) {
+    for (const file of await resolveCandidate(candidate, glob)) {
       const forms = unresolved
         ? [normalizeTarget(file, cwd)]
         : candidateTargetForms(file, cwd);
@@ -69,11 +92,14 @@ export async function extractTargets(
     }
   };
 
+  const addWord = (word: Word) =>
+    maybeAdd(wordToString(word), wordHasExpansion(word), wordToGlob(word));
+
   const addRawTokens = async () => {
     const tokenRegex = /"([^"]+)"|'([^']+)'|`([^`]+)`|([^\s"'`<>|;&]+)/g;
     for (const match of command.matchAll(tokenRegex)) {
       const token = match[1] ?? match[2] ?? match[3] ?? match[4] ?? "";
-      await maybeAdd(token, false);
+      await maybeAdd(token, false, match[4]);
     }
   };
 
@@ -91,7 +117,7 @@ export async function extractTargets(
         const commandName = words[0] ? wordToString(words[0]) : "";
         if (!takesNoFileOperands(commandName)) {
           for (const word of words.slice(1)) {
-            pending.push(maybeAdd(wordToString(word), wordHasExpansion(word)));
+            pending.push(addWord(word));
           }
         }
         for (const redir of redirects ?? []) {
@@ -99,12 +125,7 @@ export async function extractTargets(
           if (isFdDuplicationRedirect(redir)) continue;
           // Heredoc delimiters and here-strings are text, not file targets.
           if (isHeredocRedirect(redir)) continue;
-          pending.push(
-            maybeAdd(
-              wordToString(redir.target),
-              wordHasExpansion(redir.target),
-            ),
-          );
+          pending.push(addWord(redir.target));
         }
         return false;
       },

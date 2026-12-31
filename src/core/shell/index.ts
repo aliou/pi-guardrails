@@ -5,6 +5,7 @@ export {
   type WalkCommandsOptions,
   walkCommands,
   wordHasExpansion,
+  wordToGlob,
   wordToString,
 } from "./ast";
 export {
