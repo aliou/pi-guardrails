@@ -54,6 +54,60 @@ describe("extractTargets", () => {
     });
   });
 
+  describe("commands the parser rejects", () => {
+    const policies = compilePolicies([
+      {
+        id: "locked",
+        patterns: [{ pattern: "locked.json" }],
+        protection: "noAccess",
+      },
+    ]);
+
+    it.each([
+      "if [[ 1 -gt 0 ]]; then cat locked.json; fi",
+      "while [[ $# -gt 0 ]]; do shift; done; cat locked.json",
+      "[[ 1 -eq 1 ]] && echo x > locked.json",
+      '[[ 1 -gt 0 ]] && echo "$(cat locked.json)"',
+      'value="$(cat locked.json)"; [[ 1 -gt 0 ]]',
+      "cat locked.json 'unterminated",
+      "(((( cat locked.json",
+    ])("extracts the protected file in %j", async (command) => {
+      await expect(
+        extractTargets(
+          { toolName: "bash", input: { command } },
+          "/repo",
+          policies,
+        ),
+      ).resolves.toEqual([{ path: "locked.json", unresolved: false }]);
+    });
+
+    it("keeps variable paths unresolved", async () => {
+      await expect(
+        extractTargets(
+          {
+            toolName: "bash",
+            input: { command: '[[ 1 -gt 0 ]] && cat "$DIR/locked.json"' },
+          },
+          "/repo",
+          policies,
+        ),
+      ).resolves.toEqual([{ path: "$DIR/locked.json", unresolved: true }]);
+    });
+
+    it.each([
+      "[[ 1 -gt 0 ]] && cat README.md",
+      '[[ 1 -gt 0 ]] && git commit -m "document locked.json handling"',
+    ])("ignores unprotected arguments in %j", async (command) => {
+      await expect(
+        extractTargets(
+          { toolName: "bash", input: { command } },
+          "/repo",
+          policies,
+        ),
+      ).resolves.toEqual([]);
+    });
+  });
+
   it("returns direct file tool targets", async () => {
     await expect(
       extractTargets(
