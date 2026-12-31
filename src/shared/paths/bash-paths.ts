@@ -20,17 +20,7 @@ import {
   wordToString,
 } from "../../core/shell/ast";
 import { classifyCommandArgs } from "../../core/shell/command-args";
-import { type ExecFn, expandGlob, hasGlobChars } from "../glob";
-
-async function expandCandidate(
-  candidate: string,
-  cwd: string,
-  exec?: ExecFn,
-): Promise<string[]> {
-  if (!hasGlobChars(candidate)) return [candidate];
-  const matches = await expandGlob(candidate, { cwd, exec });
-  return matches.length > 0 ? matches : [candidate];
-}
+import { hasGlobChars } from "../glob";
 
 const CD_FLAGS = new Set(["-L", "-P", "-e", "-@"]);
 
@@ -102,8 +92,6 @@ export type ExtractOptions = {
   depth?: number;
   /** Filesystem existence probe. Injectable for tests. */
   pathExists?: (path: string) => boolean;
-  /** Command executor used to expand globs with `fd` (e.g. `pi.exec`). */
-  exec?: ExecFn;
 };
 
 /**
@@ -125,7 +113,7 @@ export async function extractBashPathCandidates(
   cwd: string,
   options: ExtractOptions = {},
 ): Promise<string[]> {
-  const { depth = 0, pathExists = existsSync, exec } = options;
+  const { depth = 0, pathExists = existsSync } = options;
   const seen = new Set<string>();
   const results: string[] = [];
 
@@ -150,25 +138,20 @@ export async function extractBashPathCandidates(
       commandCreatesPaths(commandName, commandArgs) ||
       programText;
 
-    const expanded = await expandCandidate(token, dir, exec);
-    for (const file of expanded) {
-      const abs = resolve(dir, expandHomePath(file));
-      // Tokens with repeated separators (`//`, `cat .//`) collapse to the
-      // filesystem root, which is never a meaningful prompt target.
-      if (parsePath(abs).root === abs) continue;
-      // Only outside-workspace candidates are filtered: in-workspace paths are
-      // always allowed downstream, so noise there cannot cause a prompt.
-      if (
-        !skipImplausible &&
-        !isWithinBoundary(abs, cwd) &&
-        isImplausibleLocalPath(abs, pathExists)
-      ) {
-        continue;
-      }
-      if (!seen.has(abs)) {
-        seen.add(abs);
-        results.push(abs);
-      }
+    const abs = resolve(dir, expandHomePath(token));
+    const isFilesystemRoot = parsePath(abs).root === abs;
+    if (isFilesystemRoot) return;
+    const isOutsideWorkspace = !isWithinBoundary(abs, cwd);
+    if (
+      !skipImplausible &&
+      isOutsideWorkspace &&
+      isImplausibleLocalPath(abs, pathExists)
+    ) {
+      return;
+    }
+    if (!seen.has(abs)) {
+      seen.add(abs);
+      results.push(abs);
     }
   };
 
@@ -206,7 +189,6 @@ export async function extractBashPathCandidates(
               extractBashPathCandidates(arg.token, dir, {
                 depth: depth + 1,
                 pathExists,
-                exec,
               }).then((nested) => {
                 for (const abs of nested) {
                   if (!seen.has(abs)) {
@@ -300,13 +282,10 @@ export async function extractBashPathCandidates(
         maybePathLike(token) &&
         !hasNonPathShape(token)
       ) {
-        const expanded = await expandCandidate(token, cwd, exec);
-        for (const file of expanded) {
-          const abs = resolve(cwd, expandHomePath(file));
-          if (!seen.has(abs)) {
-            seen.add(abs);
-            results.push(abs);
-          }
+        const abs = resolve(cwd, expandHomePath(token));
+        if (!seen.has(abs)) {
+          seen.add(abs);
+          results.push(abs);
         }
       }
     }

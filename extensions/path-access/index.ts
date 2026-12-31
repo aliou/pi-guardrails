@@ -94,12 +94,7 @@ export default async function pathAccess(pi: ExtensionAPI) {
       event.toolName === "bash" || event.toolName === "powershell"
         ? String(input.command ?? "")
         : undefined;
-    const matched = await targetsForTool(
-      event.toolName,
-      input,
-      ctx.cwd,
-      pi.exec,
-    );
+    const matched = await targetsForTool(event.toolName, input, ctx.cwd);
     const targets = [...new Set(matched)];
     const acceptedGrants: PendingPathGrant[] = [];
     const checkTarget = (absolutePath: string) => {
