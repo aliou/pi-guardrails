@@ -1,5 +1,4 @@
 import { parse } from "@aliou/sh";
-import { maybePathLike } from "../../src/core/paths";
 import {
   isFdDuplicationRedirect,
   isHeredocRedirect,
@@ -70,8 +69,16 @@ export async function extractTargets(
     }
   };
 
+  const addRawTokens = async () => {
+    const tokenRegex = /"([^"]+)"|'([^']+)'|`([^`]+)`|([^\s"'`<>|;&]+)/g;
+    for (const match of command.matchAll(tokenRegex)) {
+      const token = match[1] ?? match[2] ?? match[3] ?? match[4] ?? "";
+      await maybeAdd(token, false);
+    }
+  };
+
   try {
-    const { ast } = parse(command);
+    const { ast, errors } = parse(command, { recoverErrors: true });
     const pending: Promise<void>[] = [];
     walkCommands(
       ast,
@@ -104,12 +111,9 @@ export async function extractTargets(
       { includeSubstitutions: true },
     );
     await Promise.all(pending);
+    if (errors?.length) await addRawTokens();
   } catch {
-    const tokenRegex = /"([^"]+)"|'([^']+)'|`([^`]+)`|([^\s"'`<>|;&]+)/g;
-    for (const match of command.matchAll(tokenRegex)) {
-      const token = match[1] ?? match[2] ?? match[3] ?? match[4] ?? "";
-      if (maybePathLike(token)) await maybeAdd(token, false);
-    }
+    await addRawTokens();
   }
 
   return [...targets.entries()].map(([path, unresolved]) => ({
