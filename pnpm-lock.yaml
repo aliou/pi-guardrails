@@ -15,8 +15,8 @@ importers:
         specifier: ^0.6.0
         version: 0.6.0(@earendil-works/pi-coding-agent@1.5.0(@aws-sdk/credential-provider-node@3.972.88)(@smithy/signature-v4@5.7.4)(zod@3.25.76))(@earendil-works/pi-tui@1.5.0)
       '@aliou/sh':
-        specifier: ^0.4.1
-        version: 0.4.1
+        specifier: ^0.4.4
+        version: 0.4.4
     devDependencies:
       '@aliou/biome-plugins':
         specifier: ^0.18.1
@@ -99,8 +99,8 @@ packages:
       '@earendil-works/pi-tui':
         optional: true
 
-  '@aliou/sh@0.4.1':
-    resolution: {integrity: sha512-2Yjm6sHF8bf8EOjXo5XkFHOMArl8F0ErLvr2kMnZ+xoUqqbIaT2T8m4lhTnMK5jXoKar3gAO1aGnoL5ioy0DBA==}
+  '@aliou/sh@0.4.4':
+    resolution: {integrity: sha512-JMJdrgkpeK9EiQxRfoqVIy07uqI+uGytRRiyNuXfb0p0Rjc9jyPyBY9pJCHGreu/y9ZH5D7l0TICiiEH4iET7g==}
     engines: {node: '>=22'}
 
   '@anthropic-ai/sdk@0.129.0':
@@ -1017,7 +1017,6 @@ packages:
 
   glob@10.5.0:
     resolution: {integrity: sha512-DfXN8DfhJ7NH3Oe7cFmu3NCu1wKbkReJ8TorzSAFbSKrlNaQSKfIzqYqVY8zlbs2NLBbWpRiU52GX2PbaBVNkg==}
-    deprecated: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
     hasBin: true
 
   glob@13.0.6:
@@ -1790,7 +1789,7 @@ snapshots:
       '@earendil-works/pi-coding-agent': 1.5.0(@aws-sdk/credential-provider-node@3.972.88)(@smithy/signature-v4@5.7.4)(zod@3.25.76)
       '@earendil-works/pi-tui': 1.5.0
 
-  '@aliou/sh@0.4.1': {}
+  '@aliou/sh@0.4.4': {}
 
   '@anthropic-ai/sdk@0.129.0(zod@3.25.76)':
     dependencies:
