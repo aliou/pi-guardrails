@@ -6,6 +6,7 @@
       "src/**/*.ts",
       "extensions/**/*.ts",
       "examples/**/*.ts",
+      "e2e/**/*.ts",
       "*.json",
       "!schema.json"
     ],

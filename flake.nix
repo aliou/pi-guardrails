@@ -56,6 +56,7 @@
             packages = with pkgs; [
               nodejs
               pnpm_11
+              tmux
             ];
 
             shellHook = ''
