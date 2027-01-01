@@ -1,5 +1,11 @@
 # @aliou/pi-guardrails
 
+## 0.26.0
+
+### Minor Changes
+
+- 4b91eee: Open the permission prompt at the first dangerous line of a long command.
+
 ## 0.25.0
 
 ### Minor Changes
