@@ -157,6 +157,30 @@ function getCommandViewportState(
   };
 }
 
+function getInitialScrollOffset(
+  command: string,
+  firstMatch: CommandSpan | undefined,
+  styledLines: readonly string[],
+  contentWidth: number,
+  theme: Pick<MinimalTheme, "fg">,
+): number {
+  if (!firstMatch) return 0;
+  const safeCommand = command.replaceAll(ESC, DISPLAY_ESC);
+  const nextSpace = safeCommand.slice(firstMatch.start).search(/\s|$/);
+  const linesToMatch = safeCommand
+    .slice(0, firstMatch.start + nextSpace)
+    .split("\n");
+  const { scrollableRows, scrollWindowLines } = getCommandViewportState(
+    [...linesToMatch, ...styledLines.slice(linesToMatch.length)],
+    contentWidth,
+    theme,
+  );
+  const matchRow =
+    scrollableRows.filter((row) => row.logicalLineNumber <= linesToMatch.length)
+      .length - 1;
+  return matchRow < scrollWindowLines ? 0 : matchRow;
+}
+
 function buildRightAlignedBorder(
   width: number,
   themeLine: (s: string) => string,
@@ -189,7 +213,13 @@ export function createPermissionGateConfirmComponent(
     const container = new Container();
     const redBorder = (s: string) => theme.fg("error", s);
     const dimBorder = (s: string) => theme.fg("dim", s);
-    let scrollOffset = 0;
+    let scrollOffset = getInitialScrollOffset(
+      command,
+      options?.highlightSpans?.[0],
+      styledLines,
+      Math.max(1, tui.terminal.columns - 4),
+      theme,
+    );
 
     container.addChild(new DynamicBorder(redBorder));
     container.addChild(
