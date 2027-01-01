@@ -42,6 +42,28 @@ function mount(
   };
 }
 
+function mountWithMatches(command: string, matches: string[]) {
+  const highlightSpans = matches.map((match) => {
+    const start = command.indexOf(match);
+    return { start, end: start + match.length };
+  });
+  return mount(command, "recursive delete", 0, { highlightSpans }).component;
+}
+
+function numberedLines(count: number, replacements: Record<number, string>) {
+  return Array.from(
+    { length: count },
+    (_, index) => replacements[index + 1] ?? `echo ${index + 1}`,
+  ).join("\n");
+}
+
+function visibleCommandRows(component: { render(width: number): string[] }) {
+  return component
+    .render(80)
+    .filter((row) => /^ +\d+ /.test(row))
+    .map((row) => row.trim());
+}
+
 describe("createPermissionGateConfirmComponent", () => {
   it("renders without throwing", () => {
     const { component } = mount("rm -rf /");
@@ -154,6 +176,73 @@ describe("createPermissionGateConfirmComponent", () => {
       vi.advanceTimersByTime(500);
       component.handleInput("y");
       expect(result()).toBeUndefined();
+    });
+  });
+
+  describe("initial scroll position", () => {
+    it("opens at the first match outside the first view", () => {
+      const command = numberedLines(40, { 20: "rm -rf a", 35: "rm -rf b" });
+      const component = mountWithMatches(command, ["rm -rf a", "rm -rf b"]);
+
+      const rows = visibleCommandRows(component);
+      expect(rows.slice(0, 3)).toEqual([
+        "1 echo 1",
+        "20 rm -rf a",
+        "21 echo 21",
+      ]);
+      expect(rows).toHaveLength(12);
+    });
+
+    it("fills the view when the match is near the end", () => {
+      const command = numberedLines(30, { 27: "rm -rf a" });
+      const rows = visibleCommandRows(mountWithMatches(command, ["rm -rf a"]));
+
+      expect(rows).toContain("27 rm -rf a");
+      expect(rows.at(-1)).toBe("30 echo 30");
+      expect(rows).toHaveLength(12);
+    });
+
+    it("opens at the wrapped row that contains the match", () => {
+      const padding = "word ".repeat(300);
+      const command = `echo 1\necho ${padding}&& rm -rf a\necho 3`;
+      const rows = visibleCommandRows(mountWithMatches(command, ["rm -rf a"]));
+
+      expect(rows.join("\n")).toContain("rm -rf a");
+    });
+
+    it("opens at the match when wrapping moves its first word to a new row", () => {
+      const row = `echo ${"x".repeat(66)}`;
+      const command = `echo 1\n${`${row}\n`.repeat(20)}${row} rm -rf a\n${`${row}\n`.repeat(20)}`;
+      const rows = visibleCommandRows(mountWithMatches(command, ["rm -rf a"]));
+
+      expect(rows[1]).toBe("22 rm -rf a");
+    });
+
+    it.each([
+      { name: "a short command", count: 6, line: 4 },
+      { name: "a match in the first view", count: 30, line: 12 },
+      { name: "a match on the first line", count: 30, line: 1 },
+    ])("stays at the top for $name", ({ count, line }) => {
+      const command = numberedLines(count, { [line]: "rm -rf a" });
+      const rows = visibleCommandRows(mountWithMatches(command, ["rm -rf a"]));
+
+      expect(rows).toEqual(
+        command
+          .split("\n")
+          .slice(0, 12)
+          .map((text, index) => `${index + 1} ${text}`),
+      );
+    });
+
+    it("scrolls up and down from the match", () => {
+      const command = numberedLines(40, { 20: "rm -rf a" });
+      const component = mountWithMatches(command, ["rm -rf a"]);
+
+      component.handleInput("k");
+      expect(visibleCommandRows(component)[1]).toBe("19 echo 19");
+      component.handleInput("j");
+      component.handleInput("j");
+      expect(visibleCommandRows(component)[1]).toBe("21 echo 21");
     });
   });
 
