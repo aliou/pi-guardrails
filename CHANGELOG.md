@@ -1,5 +1,18 @@
 # @aliou/pi-guardrails
 
+## 0.25.0
+
+### Minor Changes
+
+- 8e7c887: - Highlight the dangerous part of a command in the permission prompt.
+  - Show the rest of the command with syntax colors.
+
+### Patch Changes
+
+- 00da568: - Stop blocking commands that only pass a bare `*`, such as `curl --noproxy '*'`, in folders with a protected file.
+  - Check globs that include a folder, such as `config/*.json`, against file policies.
+- 9137d3f: Stop blocking commands that only mention a protected file name after a numeric comparison in `[[ ]]`.
+
 ## 0.24.3
 
 ### Patch Changes
