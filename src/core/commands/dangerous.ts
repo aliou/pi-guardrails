@@ -513,7 +513,10 @@ export function findDangerousCommandSpans(
         const start = cmd.pos?.offset;
         const end = Math.max(
           cmd.end?.offset ?? 0,
-          ...(redirects ?? []).map((r) => r.end?.offset ?? 0),
+          ...(redirects ?? []).flatMap((redirect) => [
+            redirect.end?.offset ?? 0,
+            redirect.heredoc?.end?.offset ?? 0,
+          ]),
         );
         if (
           start !== undefined &&

@@ -739,7 +739,7 @@ describe("findDangerousCommandSpans", () => {
     },
     {
       label: "fallback substring match when parse fails",
-      command: "dd of=/dev/sda 'unterminated",
+      command: "(((( dd of=/dev/sda",
       patterns: [{ pattern: "dd of=", description: "disk write operation" }],
       expected: ["dd of="],
     },
