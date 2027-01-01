@@ -40,7 +40,7 @@
   "dependencies": {
     "@aliou/pi-utils-settings": "^0.24.0",
     "@aliou/pi-utils-ui": "^0.6.0",
-    "@aliou/sh": "^0.4.1"
+    "@aliou/sh": "^0.4.4"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": ">=1.5.0",

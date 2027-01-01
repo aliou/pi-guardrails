@@ -586,10 +586,8 @@ describe("checkDangerousCommand", () => {
     });
 
     it("still runs fallback patterns when recovery yields no statements", () => {
-      // The unclosed quote leaves recovery with an empty AST; the fallback
-      // scan must behave exactly as it did when parsing threw.
       const result = checkDangerousCommand({
-        command: "dd of=/dev/sda 'unterminated",
+        command: "(((( dd of=/dev/sda",
         patterns: [],
         useBuiltinMatchers: true,
         fallbackPatterns: [
